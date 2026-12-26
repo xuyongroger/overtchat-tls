@@ -25,7 +25,9 @@ RUN DATABASE_URL=:memory: \
     BETTER_AUTH_SECRET=container-build-secret-123456789012345 \
     BETTER_AUTH_URL=http://localhost:4717 \
     NEXT_TELEMETRY_DISABLED=1 \
-    npm run build -w apps/web
+    npm run build -w apps/web \
+ && rm -rf apps/web/.next/cache .next/cache \
+ && npm prune --omit=dev
 
 FROM base AS runner
 RUN groupadd --system --gid 1001 nodejs \
