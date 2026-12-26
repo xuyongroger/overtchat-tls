@@ -1,11 +1,9 @@
 name: app-tls-image
 
-# Manual-only build of the native-TLS app image (branch overtchat-tls).
-# Deliberately has no push/tag trigger: cloud builds happen only when the
-# operator manually dispatches this workflow.
-# GitHub only discovers workflows that exist on the default branch, so an
-# identical copy of this file is kept on main; the job guard below makes any
-# run from a different branch a no-op.
+# Manual-only build of the native-TLS app image. This repository IS the TLS
+# variant: main carries the custom https server. Deliberately has no push/tag
+# trigger: cloud builds happen only when the operator manually dispatches this
+# workflow. The job guard keeps feature branches from publishing images.
 
 on:
   workflow_dispatch:
@@ -16,9 +14,7 @@ permissions:
 
 jobs:
   build-push:
-    # The TLS changes only exist on overtchat-tls; building from any other
-    # branch would publish a non-TLS image under this name, so refuse.
-    if: github.ref == 'refs/heads/overtchat-tls'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
