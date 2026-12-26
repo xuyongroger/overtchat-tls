@@ -7,7 +7,6 @@ const voiceOrigin = (process.env.VOICE_URL ?? "http://voice:8765").replace(
 );
 
 const nextConfig: NextConfig = {
-  output: "standalone",
   serverExternalPackages: ["ws"],
   env: { OVERTCHAT_TERMINAL_RELAY_PORT: process.env.OVERTCHAT_TERMINAL_RELAY_PORT ?? "14717" },
   outputFileTracingRoot: path.join(__dirname, "../../"),

@@ -31,18 +31,17 @@ FROM base AS runner
 RUN groupadd --system --gid 1001 nodejs \
  && useradd --system --create-home --home-dir /home/nextjs --uid 1001 --gid nodejs nextjs
 
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/drizzle ./apps/web/drizzle
+# Custom server and standalone output cannot be used together, so copy the whole
+# build (deps + .next + sources + custom server) instead of the standalone tree.
+COPY --from=builder --chown=nextjs:nodejs /app /app
 
 RUN test -f /app/apps/web/public/voice/mic-capture.js \
  && test -f /app/apps/web/public/voice/audio-playback.js \
- && mkdir -p /app/data /app/npm-cache \
+ && mkdir -p /app/data /app/npm-cache /certs \
  && chown -R nextjs:nodejs /app/data /app/npm-cache
 
 USER nextjs
-ENV HOSTNAME=0.0.0.0 PORT=4717 DATABASE_URL=/app/data/chat.db MIGRATIONS_FOLDER=/app/apps/web/drizzle NPM_CONFIG_CACHE=/app/npm-cache
-EXPOSE 4717
+ENV HOSTNAME=0.0.0.0 HTTPS_PORT=8443 DATABASE_URL=/app/data/chat.db MIGRATIONS_FOLDER=/app/apps/web/drizzle NPM_CONFIG_CACHE=/app/npm-cache TLS_CERT=/certs/fullchain.pem TLS_KEY=/certs/privkey.pem
+EXPOSE 8443
 
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "apps/web/server.mjs"]
