@@ -636,7 +636,8 @@ Gradle falls back to downloading a JDK during the build.
    does not submit to Play or create a GitHub release.
 2. A tagged release performs the same build and emulator gate, attaches the
    APK to the matching GitHub release, then uploads the verified AAB to the
-   Play production track with release status completed. The upload is
+   Play production track with release status completed and the version's
+   release notes as its en-US "What's new". The upload is
    `.github/scripts/upload-play-bundle.mjs` talking to the Play Developer
    API directly with `ANDROID_PLAY_SERVICE_ACCOUNT_JSON`; Expo's submission
    queue is not involved, as it is not for iOS. Google answers within the
@@ -680,20 +681,40 @@ No Apple password or personal MacBook keychain is needed.
    binaries. These archive checks do not replace device/UI smoke testing.
 3. A `mobile-v*` tag builds both platforms independently. After iOS verification,
    the Mac uploads that exact IPA directly to App Store Connect and waits for
-   delivery, with a 30-minute upload timeout. Apple processing happens afterward.
-   iOS jobs are serialized across refs to avoid overlapping uploads. Failure on
-   either platform does not prevent the other platform from completing.
-4. After Apple processes the upload, select that build in App Store Connect,
-   complete the version's release details, and submit it for App Review.
-   The workflow does not change review submissions or store metadata.
+   delivery, with a 30-minute upload timeout. iOS jobs are serialized across
+   refs to avoid overlapping uploads. Failure on either platform does not
+   prevent the other platform from completing.
+4. After the upload, the `submit-ios` job submits that build for App Review
+   (`.github/scripts/submit-app-store.mjs`, App Store Connect API with the same
+   key). It waits up to 30 minutes for Apple to finish processing the build,
+   then prepares the App Store version for `expo.version`: it reuses a version
+   already in preparation, renaming it if needed, or creates one. It sets every
+   localization's What's New to the release notes, selects the build for
+   `ios.buildNumber`, sets release to automatic after approval, and submits. A
+   rerun after submission reports it as done. It stops without changes when a
+   review submission is already with Apple or has unresolved issues; handle
+   that in App Store Connect. Other store metadata (description, keywords,
+   screenshots) is not changed.
 
-Before submitting to App Review, install the exact uploaded build through
-TestFlight on a physical device running the latest public iOS. Check cold launch,
-server selection, login, chat streaming, background/resume, and camera/QR access.
-Cover a fresh installation and an upgrade with saved settings; also test iPad
-because the app supports tablets. Record the version, build, device, and OS in
-the release validation notes. Archive verification and Expo Go testing do not
-replace this gate.
+   A dispatch with `tag` that uploads iOS submits the same way. To retry the
+   submission alone, for example after Apple's processing outlasted the wait,
+   dispatch it from the release tag; `ios-submit-check` only reads and lists
+   what a submission would change in the job summary:
+
+   ```bash
+   gh workflow run mobile-eas.yml --ref mobile-v<version> -f platform=ios-submit-check
+   gh workflow run mobile-eas.yml --ref mobile-v<version> -f platform=ios-submit
+   ```
+
+The uploaded build is in TestFlight while the submission waits for review. To
+stop a release, remove the submission in App Store Connect before Apple
+approves it; an approved version releases automatically. For a release with
+native changes (an Expo SDK or native module upgrade, new permissions, or
+changes to sign-in or startup), install that build through TestFlight on a
+physical device running the latest public iOS during the wait. Check cold
+launch, server selection, login, chat streaming, background/resume, and
+camera/QR access, on a fresh installation and on an upgrade with saved
+settings. Archive verification and Expo Go testing do not cover these.
 
 Keep Expo and its native modules aligned with the selected SDK's recommended
 versions (`npx expo install --fix` from `apps/mobile`), and commit the lockfile
@@ -713,7 +734,8 @@ valid package versions can still contain incompatible precompiled frameworks.
 For a launch-crash rejection, collect the rejected build's device crash report
 before rebuilding. A `DYLD` / `Symbol missing` termination happens before
 JavaScript crash reporting can initialize. Fix the native build, increment the
-committed shared Android/iOS build number, and repeat the TestFlight gate.
+committed shared Android/iOS build number, and check the replacement build
+through TestFlight on a physical device while it waits for review.
 Correct the App Store Connect version label to match the intended public
 version and select the verified replacement build before resubmitting. Do not
 reuse an uploaded build number or move an existing mobile release tag.
@@ -760,11 +782,46 @@ from `apps/mobile` and the production profile before rerunning. Do not add PR
 triggers to this credentialed workflow; PR validation runs on hosted machines
 without release credentials.
 
+Each tagged release also needs its store "What's new" text in
+`apps/mobile/store/release-notes/<version>.txt`, named for `expo.version`:
+plain English text of at most 500 characters, Google Play's limit. Write it
+for app users, covering only what changed in the mobile app. A tag push, or a
+dispatch with `tag`, fails before building when the file is missing, empty,
+or too long. Play receives it with the upload and the iOS submission sets it
+as the version's What's New.
+
 Local EAS builds cannot read secret-visibility variables.
 `EXPO_PUBLIC_SENTRY_DSN` must have plain-text visibility so crash reporting is
 enabled in the binary; `SENTRY_AUTH_TOKEN` remains a credential but must be
 readable by the local build. Keep each EAS build profile's environment explicit
 and run the workflow preflight before spending time on a release build.
+
+### Store listing
+
+`apps/mobile/store/listing/` holds the App Store and Google Play listing text
+for each locale, and `apps/mobile/store/screenshots/` the images uploaded with
+it. `.github/scripts/store-listing.test.mjs`, part of `npm run test:dev`, keeps
+both within each store's limits. A listing change needs no new build. Commit
+the change first, then copy it into App Store Connect (the version page and App
+Information) and Play Console (Main store listing) by hand.
+
+Screenshots change only when the app's look does. To regenerate them:
+
+1. Run the development stack with a demo account: chats in a few projects,
+   several models, and a connected Host Connector with coding-agent sessions.
+   Use example names, addresses, and email domains only.
+2. Capture in dark mode with a clean status bar on the iPhone 17 Pro Max and
+   iPad Pro 13-inch simulators (`xcrun simctl status_bar <device> override`)
+   and on an Android emulator in System UI demo mode at 1080×2400. For the Play
+   tablet set, switch the emulator to `adb shell wm size 2560x1440` and
+   `adb shell wm density 300`.
+3. Save the PNGs in one folder per capture set, named as in
+   `apps/mobile/store/screenshots.json`, which also holds the headlines. From
+   `apps/mobile`, run `node scripts/store-screenshots.mjs <captures dir>`. It
+   uses the repository's Playwright Chromium.
+4. Upload the iPhone 6.9-inch and iPad 13-inch sets to App Store Connect, which
+   scales them for smaller devices. Upload the phone and tablet sets and the
+   feature graphic to Play Console.
 
 ## Validation
 
